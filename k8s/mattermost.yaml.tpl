@@ -5,7 +5,7 @@ metadata:
   namespace: mattermost
 spec:
   image: mattermost/mattermost-team-edition
-  version: "11.11.1"
+  version: "11.11.5"
   replicas: 1
   ingress:
     enabled: true

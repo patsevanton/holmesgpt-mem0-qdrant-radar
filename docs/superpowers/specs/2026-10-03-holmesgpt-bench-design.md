@@ -26,7 +26,7 @@ Mattermost поднимает агент вместе со стендом. В RE
 
 ## Стенд
 
-Yandex Cloud. Один Yandex Managed Kubernetes, три зоны: `ru-central1-a`, `ru-central1-b`, `ru-central1-d`. Три ноды, по одной на зону. Ноды preemptible, диск HDD, без публичного IP. Исключение — внешний endpoint API master. Egress приватных подсетей — NAT Gateway и route table. VictoriaMetrics — namespace `vmks`.
+Yandex Cloud. Один Yandex Managed Kubernetes. Рабочие зоны — `ru-central1-a` и `ru-central1-d`: `ru-central1-b` недоступна (нулевые квоты на диски и ядра), поэтому master зональный в `ru-central1-a`, а три ноды распределены по двум зонам. Ноды preemptible, диск HDD, без публичного IP. Исключение — внешний endpoint API master. Egress приватных подсетей — NAT Gateway и route table. VictoriaMetrics — namespace `vmks`.
 
 Нода: 4 vCPU, 16 GB. Kubernetes 1.33. Версию Kubernetes без явного указания не менять.
 
@@ -44,7 +44,7 @@ Mattermost — интерфейс тестирования. Человек те�
 
 1. Без Radar, без встроенных tools HolmesGPT.
 2. Radar MCP, без встроенных tools.
-3. Без Radar, встроенные tools HolmesGPT включены (`kubernetes/*`, `prometheus/metrics`, `bash`, `kubectl-run`, `helm/core`).
+3. Без Radar, встроенные tools HolmesGPT включены (`kubernetes/*`, `prometheus/metrics`, `bash`, `helm/core`).
 4. Radar MCP, встроенные tools HolmesGPT включены.
 
 Radar не читает VictoriaLogs. Логи приложения Radar берёт из Kubernetes. VictoriaLogs MCP — отдельный источник, чарт `victoria-logs-mcp`.
@@ -57,8 +57,8 @@ Radar не читает VictoriaLogs. Логи приложения Radar бер
 
 ## Зафиксированные версии
 
-- Holmes chart `0.42.0`. Mattermost: оператор `mattermost-operator 1.0.5` (operator
-  `1.25.4`), образ `mattermost/mattermost-team-edition:11.11.1`, БД — PostgreSQL
+- Holmes chart `0.48.0`. Mattermost: оператор `mattermost-operator 1.0.5` (operator
+  `1.25.4`), образ `mattermost/mattermost-team-edition:11.11.5`, БД — PostgreSQL
   (CloudNativePG).
 - VictoriaMetrics, VictoriaLogs и Radar: перед установкой дешёвая модель берёт latest stable chart и записывает факт в спеку. Не угадывает.
 - Установлено (latest stable на 2026-10-03):
@@ -68,3 +68,16 @@ Radar не читает VictoriaLogs. Логи приложения Radar бер
   - holmes `0.42.0` (`robusta/holmes`)
   - mattermost-operator `1.0.5` (operator `1.25.4`), образ
     `mattermost/mattermost-team-edition:11.11.1`, БД — CloudNativePG (PostgreSQL)
+- Обновлено (latest stable на 2026-11-29):
+  - victoria-metrics-k8s-stack `0.99.1` (app `v1.157.0`), namespace `vmks`
+  - victoria-logs-single `0.13.14` (app `v1.55.0`), коллектор
+    `victoria-logs-collector 0.3.10`, namespace `vmks`
+  - victoria-logs-mcp `0.2.0` (app `v1.9.0`) — без изменений
+  - radar `1.22.1` (`skyhook/radar`), MCP включён, модель ходит в `/mcp-readonly`
+  - holmes `0.48.0` (`robusta/holmes`); `robusta`, `internet`, `skills` и
+    `connectivity_check` выключены, `kubectl-run` из продукта удалён
+  - mattermost-operator `1.0.5` (operator `1.25.4`) — без изменений, образ
+    `mattermost/mattermost-team-edition:11.11.5`
+  - cloudnative-pg `0.29.2` (operator `1.30.2`)
+  - traefik `43.0.0` (Proxy `v3.8.0`)
+  - Kubernetes `1.33` — без изменений

@@ -10,14 +10,6 @@ resource "yandex_vpc_subnet" "bench_a" {
   route_table_id = yandex_vpc_route_table.rt.id
 }
 
-resource "yandex_vpc_subnet" "bench_b" {
-  name           = "bench-b"
-  v4_cidr_blocks = ["10.0.2.0/24"]
-  zone           = "ru-central1-b"
-  network_id     = yandex_vpc_network.bench.id
-  route_table_id = yandex_vpc_route_table.rt.id
-}
-
 resource "yandex_vpc_subnet" "bench_d" {
   name           = "bench-d"
   v4_cidr_blocks = ["10.0.3.0/24"]
