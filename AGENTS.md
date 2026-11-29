@@ -46,7 +46,7 @@ kubectl get nodes
 
 Строгий порядок: vmks создаёт CRD оператора и vmagent.
 
-1. **VictoriaMetrics** (`victoria-metrics-k8s-stack 0.95.0`) в namespace `vmks`.
+1. **VictoriaMetrics** (`victoria-metrics-k8s-stack 0.99.1`) в namespace `vmks`.
    В values отключены scrape-job и recording-правила control-plane Yandex Managed K8s
    (`kubeControllerManager`, `kubeScheduler`, `kubeEtcd`, группы `etcd`,
    `kubernetes-system-scheduler`, `kubernetes-system-controller-manager`,
@@ -54,23 +54,25 @@ kubectl get nodes
 
    ```bash
    helm upgrade --install vmks oci://ghcr.io/victoriametrics/helm-charts/victoria-metrics-k8s-stack \
-     --namespace vmks --create-namespace --version 0.95.0 --wait -f values/vmks-values.yaml
+     --namespace vmks --create-namespace --version 0.99.1 --wait -f values/vmks-values.yaml
    ```
 
-2. **VictoriaLogs** (`victoria-logs-single 0.13.10`) в namespace `vmks` + коллектор
+2. **VictoriaLogs** (`victoria-logs-single 0.13.14`) в namespace `vmks` + коллектор
    логов. Логи всех подов уходят в VictoriaLogs.
 
-3. **Radar** (`skyhook/radar 1.15.0`), MCP включён. VictoriaMetrics подключается
+3. **Radar** (`skyhook/radar 1.22.1`), MCP включён. VictoriaMetrics подключается
    через `traffic.prometheusUrl` в вариантах с VictoriaMetrics. Radar не читает
    VictoriaLogs — логи приложения он берёт из Kubernetes.
+   `rbac.podLogs=false` обязателен: иначе ServiceAccount Radar получает
+   cluster-wide `pods/log get` и читает stdout пода Holmes с ответами модели.
 
-4. **HolmesGPT** (`robusta/holmes 0.42.0`). MCP текущего варианта, модель из
+4. **HolmesGPT** (`robusta/holmes 0.48.0`). MCP текущего варианта, модель из
    `terraform.tfvars`. Секрет с ключом монтируется в под. Варианты (Radar вкл/выкл,
    встроенные tools HolmesGPT вкл/выкл) переключаются значениями HolmesGPT.
 
 5. **Mattermost** — демо, канал `#holmes-demo`, бот в треде. Ставится
    **Mattermost Operator** (`mattermost-operator 1.0.5`, образ
-   `mattermost/mattermost-team-edition:11.11.1`). Порядок: bot token → Traefik →
+   `mattermost/mattermost-team-edition:11.11.5`). Порядок: bot token → Traefik →
    CloudNativePG (PostgreSQL, ставится первым) → оператор → CR `Mattermost`
    (`bash k8s/mattermost-apply.sh`).
 

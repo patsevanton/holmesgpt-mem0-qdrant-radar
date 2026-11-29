@@ -45,13 +45,18 @@ kubectl get nodes
 (`terraform output -raw ingress_public_ip`). DNS не нужен: используется sslip.io
 (`<сервис>.<IP>.sslip.io`). Версию Kubernetes без явного указания не менять.
 
+Кластер зональный: master в `ru-central1-a`, ноды в `ru-central1-a` и
+`ru-central1-d`. Региональный master требует три зоны, а `ru-central1-b`
+недоступна — в ней нулевые квоты на диски и ядра, и любой ресурс отвечает
+`Resource allocation is restricted`.
+
 ## Порядок установки стенда
 
 Строгий порядок: vmks создаёт CRD оператора и vmagent.
 
 ### 1. VictoriaMetrics
 
-`victoria-metrics-k8s-stack 0.95.0` в namespace `vmks`. В values отключены scrape-job
+`victoria-metrics-k8s-stack 0.99.1` в namespace `vmks`. В values отключены scrape-job
 и recording-правила control-plane Yandex Managed K8s (`kubeControllerManager`,
 `kubeScheduler`, `kubeEtcd`, группы `etcd`, `kubernetes-system-scheduler`,
 `kubernetes-system-controller-manager`, `kube-scheduler.rules`): master управляемый и
@@ -59,20 +64,20 @@ kubectl get nodes
 
 ```bash
 helm upgrade --install vmks oci://ghcr.io/victoriametrics/helm-charts/victoria-metrics-k8s-stack \
-  --namespace vmks --create-namespace --version 0.95.0 --wait -f values/vmks-values.yaml
+  --namespace vmks --create-namespace --version 0.99.1 --wait -f values/vmks-values.yaml
 ```
 
 ### 2. VictoriaLogs + коллектор vlagent
 
-`victoria-logs-single 0.13.10` в namespace `vmks`. Коллектор — `victoria-logs-collector`
+`victoria-logs-single 0.13.14` в namespace `vmks`. Коллектор — `victoria-logs-collector`
 (образ `vlagent`), логи всех подов уходят в VictoriaLogs.
 
 ```bash
 helm upgrade --install vlogs oci://ghcr.io/victoriametrics/helm-charts/victoria-logs-single \
-  --namespace vmks --create-namespace --version 0.13.10 --wait
+  --namespace vmks --create-namespace --version 0.13.14 --wait
 
 helm upgrade --install vlogs-collector oci://ghcr.io/victoriametrics/helm-charts/victoria-logs-collector \
-  --namespace vmks --version 0.3.8 --wait \
+  --namespace vmks --version 0.3.10 --wait \
   --set 'remoteWrite[0].url=http://vlogs-victoria-logs-single-server.vmks.svc:9428' \
   --set 'collector.excludeFilter=kubernetes.pod_namespace:holmes'
 ```
@@ -98,18 +103,24 @@ MCP-сервер поднимается на `vlogs-mcp-victoria-logs-mcp.vmks.s
 
 ### 3. Radar
 
-`skyhook/radar 1.15.0`, MCP включён. VictoriaMetrics подключается через
+`skyhook/radar 1.22.1`, MCP включён. VictoriaMetrics подключается через
 `traffic.prometheusUrl`. Radar не читает VictoriaLogs — логи приложения он берёт
 из Kubernetes.
 
-У Radar есть read-only MCP endpoint `/mcp-readonly` (25 инструментов вместо 32:
-убраны `apply_resource`, `patch_resource`, `manage_*`). Модель ходит только
-в него, чтобы не менять кластер.
+У Radar есть read-only MCP endpoint `/mcp-readonly`: write-инструментов в нём нет
+(`apply_resource`, `patch_resource`, `manage_*`, `delete_resource`). Модель ходит
+только в него, чтобы не менять кластер.
+
+`rbac.podLogs=false` закрывает Radar доступ к логам подов: иначе его
+ServiceAccount получает cluster-wide `pods/log get` и читает stdout пода Holmes,
+куда печатаются ответы модели. Логи приложения исследователь смотрит через
+VictoriaLogs MCP.
 
 ```bash
 helm upgrade --install radar oci://ghcr.io/skyhook-io/charts/radar \
-  --namespace radar --create-namespace --version 1.15.0 --wait \
+  --namespace radar --create-namespace --version 1.22.1 --wait \
   --set 'mcp.enabled=true' \
+  --set 'rbac.podLogs=false' \
   --set 'traffic.prometheusUrl=http://vmsingle-vmks-victoria-metrics-k8s-stack.vmks.svc:8428'
 ```
 
@@ -118,7 +129,7 @@ helm upgrade --install radar oci://ghcr.io/skyhook-io/charts/radar \
 
 ### 4. HolmesGPT
 
-`robusta/holmes 0.42.0`. MCP текущего варианта, модель из `terraform.tfvars`. Ключ и
+`robusta/holmes 0.48.0`. MCP текущего варианта, модель из `terraform.tfvars`. Ключ и
 base URL монтируются в под через Secret.
 
 ```bash
@@ -129,7 +140,7 @@ kubectl create namespace holmes
 kubectl apply -f k8s/holmes-llm-credentials.yaml
 
 helm upgrade --install holmes robusta/holmes \
-  --namespace holmes --version 0.42.0 --wait \
+  --namespace holmes --version 0.48.0 --wait \
   -f values/holmes-values.yaml \
   --set 'extraEnvVarsSecrets[0]=holmes-llm-credentials' \
   --set 'modelList.weak.model=openai/deepseek/deepseek-v4.1-flash' \
@@ -139,7 +150,7 @@ helm upgrade --install holmes robusta/holmes \
 
 Варианты расследования переключаются значениями HolmesGPT:
 
-| # | Radar MCP | Встроенные tools HolmesGPT (`kubernetes/*`, `prometheus/metrics`, `bash`, `kubectl-run`, `helm/core`) |
+| # | Radar MCP | Встроенные tools HolmesGPT (`kubernetes/*`, `prometheus/metrics`, `bash`, `helm/core`) |
 |---|-----------|-------------------------------------------------------------------------------------------------------|
 | 1 | —         | —                                                                                                      |
 | 2 | да        | —                                                                                                      |
@@ -150,12 +161,18 @@ helm upgrade --install holmes robusta/holmes \
 включён (вариант 2). Для варианта 3 встроенные toolsets включаются обратно, для
 варианта 1 отключается `mcp_servers.radar`, для варианта 4 — включено и то, и другое.
 
+В HolmesGPT 0.48 по умолчанию включены ещё `robusta`, `internet`, `skills` и
+`connectivity_check`. Values выключают и их: иначе у модели появляется поиск в
+интернете и скиллы, которых нет в спеке. `kubectl-run` в 0.48 удалён из продукта,
+`kube-lineage-extras` и `krew-extras` тоже больше не существуют — их ключи из
+values убраны, иначе Holmes пишет предупреждение про несуществующий toolset.
+
 ### 5. Mattermost
 
 Mattermost Team Edition ставится через **Mattermost Operator**, БД — внешний
 PostgreSQL (CloudNativePG). Сначала PostgreSQL, затем Mattermost. Версии:
 `mattermost-operator 1.0.5` (operator `1.25.4`), образ
-`mattermost/mattermost-team-edition:11.11.1`.
+`mattermost/mattermost-team-edition:11.11.5`.
 
 Namespace и bot token (token применяется до установки Mattermost):
 
@@ -170,7 +187,7 @@ kubectl apply -f k8s/mattermost-bot-token.yaml
 LB_IP="$(terraform output -raw ingress_public_ip)"
 
 helm upgrade --install traefik oci://ghcr.io/traefik/helm/traefik \
-  --namespace traefik --create-namespace --version 41.6.1 --wait \
+  --namespace traefik --create-namespace --version 43.0.0 --wait \
   --set "service.spec.loadBalancerIP=${LB_IP}"
 ```
 
@@ -181,7 +198,7 @@ helm repo add cnpg https://cloudnative-pg.github.io/charts
 helm repo update
 
 helm upgrade --install cnpg cnpg/cloudnative-pg \
-  --namespace cnpg --create-namespace --version 0.29.1 --wait
+  --namespace cnpg --create-namespace --version 0.29.2 --wait
 
 kubectl apply -f k8s/mattermost-postgres.yaml
 kubectl wait --for=condition=Ready cluster/mm-pg -n mattermost --timeout=600s

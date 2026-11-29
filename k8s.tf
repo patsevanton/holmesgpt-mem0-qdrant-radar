@@ -22,22 +22,14 @@ resource "yandex_kubernetes_cluster" "bench" {
   folder_id  = var.folder_id
   network_id = yandex_vpc_network.bench.id
 
+  # Master зональный: региональный требует три зоны, а ru-central1-b
+  # недоступна (нулевые квоты на диски и ядра), поэтому рабочих зон две —
+  # ru-central1-a и ru-central1-d.
   master {
     version = "1.33"
-    regional {
-      region = "ru-central1"
-      location {
-        zone      = yandex_vpc_subnet.bench_a.zone
-        subnet_id = yandex_vpc_subnet.bench_a.id
-      }
-      location {
-        zone      = yandex_vpc_subnet.bench_b.zone
-        subnet_id = yandex_vpc_subnet.bench_b.id
-      }
-      location {
-        zone      = yandex_vpc_subnet.bench_d.zone
-        subnet_id = yandex_vpc_subnet.bench_d.id
-      }
+    zonal {
+      zone      = yandex_vpc_subnet.bench_a.zone
+      subnet_id = yandex_vpc_subnet.bench_a.id
     }
     public_ip = true
   }
@@ -66,7 +58,6 @@ resource "yandex_kubernetes_node_group" "k8s_node_group" {
 
   allocation_policy {
     location { zone = yandex_vpc_subnet.bench_a.zone }
-    location { zone = yandex_vpc_subnet.bench_b.zone }
     location { zone = yandex_vpc_subnet.bench_d.zone }
   }
 
@@ -79,7 +70,6 @@ resource "yandex_kubernetes_node_group" "k8s_node_group" {
       nat = false
       subnet_ids = [
         yandex_vpc_subnet.bench_a.id,
-        yandex_vpc_subnet.bench_b.id,
         yandex_vpc_subnet.bench_d.id
       ]
     }
